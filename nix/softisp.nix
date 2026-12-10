@@ -5,7 +5,8 @@ stdenv.mkDerivation {
   version = "0.1.0";
   inherit src;
 
-  buildPhase = "make";
+  # the target is always the Ice Lake CPU of the XPS 13 7390 2-in-1
+  buildPhase = "make CFLAGS='-O3 -march=icelake-client -Wall -Wextra'";
   installPhase = "make install PREFIX=$out";
 
   meta = {

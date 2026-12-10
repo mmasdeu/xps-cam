@@ -1,4 +1,4 @@
-CFLAGS ?= -O2 -Wall -Wextra
+CFLAGS ?= -O3 -march=native -Wall -Wextra
 PREFIX ?= /usr/local
 
 ipu4-softisp: ipu4-softisp.c

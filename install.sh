@@ -68,6 +68,9 @@ fi
 depmod "$KVER"
 install -D -m644 "$firmware" /lib/firmware/intel/ipu/ipu4p_cpd.bin
 install -D -m755 "$ROOT/scripts/setup-camera.sh" /usr/local/libexec/xps7390-webcam-setup
+if [[ ! -e /etc/xps7390-webcam.conf ]]; then
+  install -m644 "$ROOT/config/xps7390-webcam.conf" /etc/xps7390-webcam.conf
+fi
 install -D -m644 "$ROOT/systemd/xps7390-webcam-setup.service" /etc/systemd/system/xps7390-webcam-setup.service
 install -D -m644 "$ROOT/systemd/xps7390-webcam.service" /etc/systemd/system/xps7390-webcam.service
 cat >/etc/modprobe.d/xps7390-webcam.conf <<'EOF'

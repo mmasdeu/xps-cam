@@ -10,10 +10,17 @@ Without this project, Linux usually shows no internal webcam device.
 ## Current status
 
 - Real 1280×800 RAW10 capture at 60 frames per second.
-- A small software ISP provides 640×400 YUYV video to normal applications.
+- A software ISP provides 1280×720 YUYV video (30 fps by default) to normal
+  applications, with full-resolution demosaicing, motion-adaptive temporal and
+  edge-preserving spatial noise reduction, and defect pixel correction. It uses
+  about 60% of one CPU core while the camera is on, and nothing when it is off.
 - Browsers and video-call applications see **XPS Front Camera** at `/dev/video57`.
-- Automatic exposure and white balance are basic but functional.
+- Automatic exposure and gain, white balance, black level, gamma, contrast,
+  sharpening, temporal noise reduction and anti-flicker. Image settings are
+  in `/etc/xps7390-webcam.conf`.
 - Stream failure detection and automatic recovery are included.
+- The sensor streams only while an application uses the camera. It powers off,
+  and the privacy LED turns off, when the last application stops.
 - Linux 6.18.x is the tested kernel series.
 - NixOS is the tested installation path.
 - The generic DKMS installer is new and needs testing on other distributions.
@@ -128,6 +135,34 @@ mpv av://v4l2:/dev/video57 --profile=low-latency --untimed
 ```
 
 Applications must select **XPS Front Camera**.
+
+## Image settings
+
+Edit `/etc/xps7390-webcam.conf` as root. Each setting is explained in the file.
+The file is read each time the camera turns on, so close the camera in all
+applications and open it again to apply a change.
+
+The most useful settings:
+
+- `brightness`: overall brightness (1.0 normal, 1.5 brighter)
+- `denoise`: temporal noise reduction strength
+- `spatial_denoise`: smoothing of grain within each frame
+- `sensor_fps`: 30 (default) doubles the exposure time, as on Windows
+- `fps`: output frame rate; lower values use less CPU
+- `sharpness`: detail versus visible noise
+- `max_gain`: lower values reduce noise but darken dim scenes
+- `saturation`: colour intensity
+- `flicker`: 50 in Europe, 60 in the Americas, 0 for 1.7x less noise when the
+  lights do not cause rolling bands
+
+To test settings without the service, stop it and run the ISP by hand:
+
+```bash
+sudo systemctl stop xps7390-webcam
+SOFTISP_CONFIG=./my.conf SOFTISP_DEBUG=1 ipu4-softisp /dev/video-ipu4-raw - |
+  ffplay -f rawvideo -pixel_format yuyv422 -video_size 1280x720 -
+sudo systemctl start xps7390-webcam
+```
 
 ## Troubleshooting
 

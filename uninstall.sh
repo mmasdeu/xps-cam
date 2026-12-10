@@ -10,6 +10,7 @@ systemctl disable --now xps7390-webcam.service xps7390-webcam-setup.service 2>/d
 rm -f /etc/systemd/system/xps7390-webcam.service
 rm -f /etc/systemd/system/xps7390-webcam-setup.service
 rm -f /etc/modprobe.d/xps7390-webcam.conf
+rm -f /etc/xps7390-webcam.conf
 rm -f /usr/local/libexec/xps7390-webcam-setup
 rm -f /usr/local/bin/ipu4-softisp
 rm -f /lib/firmware/intel/ipu/ipu4p_cpd.bin
