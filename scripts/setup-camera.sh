@@ -24,8 +24,16 @@ if [[ -z "$media" ]]; then
   exit 1
 fi
 
+# The entity is named "ov01a10 <i2c-bus>-0036"; the bus number depends on
+# I2C adapter enumeration order and differs between systems.
+sensor=$(media-ctl -d "$media" -p | sed -n 's/^- entity [0-9]*: \(ov01a10 [0-9]*-[0-9a-f]*\) .*/\1/p' | head -n1)
+if [[ -z "$sensor" ]]; then
+  echo "The OV01A10 sensor entity is missing from $media." >&2
+  exit 1
+fi
+
 format=SBGGR10_1X10/1280x800
-media-ctl -d "$media" -V '"ov01a10 3-0036":0 [fmt:'"$format"']'
+media-ctl -d "$media" -V '"'"$sensor"'":0 [fmt:'"$format"']'
 media-ctl -d "$media" -V '"Intel IPU4P CSI2 1":0 [fmt:'"$format"']'
 media-ctl -d "$media" -V '"Intel IPU4P CSI2 1":1 [fmt:'"$format"']'
 media-ctl -d "$media" -l '"Intel IPU4P CSI2 1":1 -> "Intel IPU4P ISYS Capture 8":0 [1]'
