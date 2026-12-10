@@ -42,6 +42,13 @@
 #define OV01A10_VTS_MIN			0x0380
 #define OV01A10_VTS_MAX			0xffff
 #define OV01A10_HTS_DEF			1488
+/*
+ * Line length register, in units of two pixel clocks. The Windows driver's
+ * 30 fps modes double it (0x05d0) and keep the 896-line frame; a longer
+ * frame (more vertical blanking) breaks IPU4P captures.
+ */
+#define OV01A10_REG_HTS			0x380c
+#define OV01A10_HTS_MAX			(0xffff * 2)
 
 /* exposure controls */
 #define OV01A10_REG_EXPOSURE		0x3501
@@ -52,7 +59,12 @@
 /* analog gain controls */
 #define OV01A10_REG_ANALOG_GAIN		0x3508
 #define OV01A10_ANAL_GAIN_MIN		0x100
-#define OV01A10_ANAL_GAIN_MAX		0x3fff
+/*
+ * Measured on the XPS 13 7390 2-in-1: gain is monotonic from 0x100 (1x)
+ * to 0xfff (16x). 0x1000 and above wrap (0x2000 acts as 1x), which made
+ * auto exposure run away into a dark image.
+ */
+#define OV01A10_ANAL_GAIN_MAX		0x0fff
 #define OV01A10_ANAL_GAIN_STEP		1
 
 /* digital gain controls */
@@ -305,6 +317,9 @@ struct ov01a10 {
 	struct v4l2_ctrl *exposure;
 
 	const struct ov01a10_mode *cur_mode;
+
+	/* group hold is only used for updates while frames are flowing */
+	bool streaming;
 };
 
 static inline struct ov01a10 *to_ov01a10(struct v4l2_subdev *subdev)
@@ -392,9 +407,19 @@ static int ov01a10_write_reg_list(struct ov01a10 *ov01a10,
  * The Windows ov01a.sys driver wraps every runtime exposure/gain
  * update in a group access sequence (hold, write, end, launch).
  * Follow the same recipe for shadow latching while streaming.
+ *
+ * In standby (the control replay in start_streaming) no frame boundary
+ * latches the group, so write registers directly when not streaming.
+ *
+ * Note: each control gets its own group, and a second group written
+ * before the next frame boundary replaces the first one. Changing two
+ * controls within one frame (for example exposure and gain) loses the
+ * first change. Userspace must change one control per frame.
  */
 static int ov01a10_group_hold_start(struct ov01a10 *ov01a10)
 {
+	if (!ov01a10->streaming)
+		return 0;
 	return ov01a10_write_reg(ov01a10, OV01A10_REG_GROUP_ACCESS, 1,
 				 OV01A10_GROUP0_HOLD_START);
 }
@@ -403,6 +428,8 @@ static int ov01a10_group_hold_launch(struct ov01a10 *ov01a10)
 {
 	int ret;
 
+	if (!ov01a10->streaming)
+		return 0;
 	ret = ov01a10_write_reg(ov01a10, OV01A10_REG_GROUP_ACCESS, 1,
 				OV01A10_GROUP0_HOLD_END);
 	if (ret)
@@ -535,6 +562,15 @@ static int ov01a10_set_ctrl(struct v4l2_ctrl *ctrl)
 		ret = ret ? ret : ov01a10_group_hold_launch(ov01a10);
 		break;
 
+	case V4L2_CID_HBLANK:
+		ret = ov01a10_group_hold_start(ov01a10);
+		ret = ret ? ret : ov01a10_write_reg(ov01a10, OV01A10_REG_HTS,
+						    2,
+						    (ov01a10->cur_mode->width +
+						     ctrl->val) / 2);
+		ret = ret ? ret : ov01a10_group_hold_launch(ov01a10);
+		break;
+
 	case V4L2_CID_VBLANK:
 		ret = ov01a10_group_hold_start(ov01a10);
 		ret = ret ? ret : ov01a10_write_reg(ov01a10, OV01A10_REG_VTS,
@@ -614,10 +650,9 @@ static int ov01a10_init_controls(struct ov01a10 *ov01a10)
 
 	h_blank = cur_mode->hts - cur_mode->width;
 	ov01a10->hblank = v4l2_ctrl_new_std(ctrl_hdlr, &ov01a10_ctrl_ops,
-					    V4L2_CID_HBLANK, h_blank, h_blank,
-					    1, h_blank);
-	if (ov01a10->hblank)
-		ov01a10->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+					    V4L2_CID_HBLANK, h_blank,
+					    OV01A10_HTS_MAX - cur_mode->width,
+					    2, h_blank);
 
 	v4l2_ctrl_new_std(ctrl_hdlr, &ov01a10_ctrl_ops, V4L2_CID_ANALOGUE_GAIN,
 			  OV01A10_ANAL_GAIN_MIN, OV01A10_ANAL_GAIN_MAX,
@@ -719,6 +754,8 @@ static int ov01a10_start_streaming(struct ov01a10 *ov01a10)
 				OV01A10_MODE_STREAMING);
 	if (ret)
 		dev_err(&client->dev, "failed to start streaming\n");
+	else
+		ov01a10->streaming = true;
 
 	return ret;
 }
@@ -728,6 +765,7 @@ static void ov01a10_stop_streaming(struct ov01a10 *ov01a10)
 	struct i2c_client *client = v4l2_get_subdevdata(&ov01a10->sd);
 	int ret = 0;
 
+	ov01a10->streaming = false;
 	ret = ov01a10_write_reg(ov01a10, OV01A10_REG_MODE_SELECT, 1,
 				OV01A10_MODE_STANDBY);
 	if (ret)
@@ -792,7 +830,8 @@ static int ov01a10_set_format(struct v4l2_subdev *sd,
 					 vblank_def);
 		__v4l2_ctrl_s_ctrl(ov01a10->vblank, vblank_def);
 		h_blank = mode->hts - mode->width;
-		__v4l2_ctrl_modify_range(ov01a10->hblank, h_blank, h_blank, 1,
+		__v4l2_ctrl_modify_range(ov01a10->hblank, h_blank,
+					 OV01A10_HTS_MAX - mode->width, 2,
 					 h_blank);
 	}
 
