@@ -7,9 +7,14 @@ The laptop uses an OV01A10 sensor and an INT346F camera power controller.
 Mainline Linux does not provide a complete driver for this camera stack.
 Without this project, Linux usually shows no internal webcam device.
 
+This repository is a fork of
+[MaximeRivest/xps-13-7390-2-in-1-webcam-linux](https://github.com/MaximeRivest/xps-13-7390-2-in-1-webcam-linux),
+which did the original IPU4P port. See [Changes in this fork](#changes-in-this-fork).
+
 ## Current status
 
-- Real 1280×800 RAW10 capture at 60 frames per second.
+- Real 1280×800 RAW10 capture at 30 frames per second with long exposures
+  (the Windows driver's sensor mode), or at 60 frames per second.
 - A software ISP provides 1280×720 YUYV video (30 fps by default) to normal
   applications, with full-resolution demosaicing, motion-adaptive temporal and
   edge-preserving spatial noise reduction, and defect pixel correction. It uses
@@ -22,8 +27,9 @@ Without this project, Linux usually shows no internal webcam device.
 - The sensor streams only while an application uses the camera. It powers off,
   and the privacy LED turns off, when the last application stops.
 - Linux 6.18.x is the tested kernel series.
-- NixOS is the tested installation path.
-- The generic DKMS installer is new and needs testing on other distributions.
+- This fork is tested on Arch Linux (`linux-lts` 6.18) with the DKMS
+  installer. The NixOS module comes from the original project and has not
+  been tested with the changes in this fork.
 
 This driver is experimental. It currently supports only the exact laptop model above.
 
@@ -81,8 +87,8 @@ Examples of common package names:
 Then install the driver:
 
 ```bash
-git clone https://github.com/MaximeRivest/xps-13-7390-2-in-1-webcam-linux.git
-cd xps-13-7390-2-in-1-webcam-linux
+git clone https://github.com/mmasdeu/xps-cam.git
+cd xps-cam
 ./scripts/check-hardware.sh
 ./scripts/extract-firmware.sh ~/Downloads/7390\ 2in1-win11-A00-4PY3P.CAB
 sudo ./install.sh
@@ -99,7 +105,7 @@ Then add this repository as a flake input:
 ```nix
 {
   inputs.xps7390-webcam.url =
-    "github:MaximeRivest/xps-13-7390-2-in-1-webcam-linux";
+    "github:mmasdeu/xps-cam";
 
   outputs = { nixpkgs, xps7390-webcam, ... }: {
     nixosConfigurations.my-laptop = nixpkgs.lib.nixosSystem {
@@ -180,6 +186,38 @@ Review the file before you attach it. The report includes the computer model and
 sudo ./uninstall.sh
 sudo reboot
 ```
+
+## Changes in this fork
+
+Camera detection:
+
+- The setup service finds the sensor's media entity by name. The original
+  script hard-coded `ov01a10 3-0036`; the I2C bus number differs between
+  machines (`2-0036` on some), and the camera was not detected.
+
+Sensor driver (`ov01a10-i346f`):
+
+- Analogue gain is limited to its valid range (1x to 16x). Larger values
+  wrap around (8192 acts as 1x), which made the picture very dark.
+- A writable horizontal blanking control enables the Windows driver's 30 fps
+  mode: twice as long lines, the same 896-line frame. Longer frames made with
+  vertical blanking break IPU4P captures (truncated, white frames), but long
+  lines do not, so exposure can be twice as long.
+
+Software ISP (`ipu4-softisp`):
+
+- On-demand streaming: the sensor and the privacy LED are on only while an
+  application uses the camera.
+- 1280×720 output with Malvar-He-Cutler demosaicing, motion-adaptive temporal
+  noise reduction, guided-filter spatial noise reduction, defect pixel
+  correction, contrast curve, cored sharpening and smoothed chroma.
+- Auto exposure changes one sensor control per frame. The driver's group hold
+  drops the exposure change when exposure and gain change in the same frame.
+- Image settings in `/etc/xps7390-webcam.conf`, read each time the camera
+  turns on.
+
+Details are in [`docs/architecture.md`](docs/architecture.md) and at the top
+of [`softisp/ipu4-softisp.c`](softisp/ipu4-softisp.c).
 
 ## Design and source history
 
