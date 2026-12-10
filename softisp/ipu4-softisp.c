@@ -416,7 +416,8 @@ struct isp {
 	int render_every;	/* sensor frames per output frame */
 	int hblank;		/* current sensor line blanking */
 	int slow_ok;		/* 30 fps sensor mode: -1 untested, 0 broken */
-	unsigned int session_padded;
+	unsigned int session_padded;	/* truncated after a good frame */
+	unsigned int session_good;
 	double line_rate;	/* sensor lines per second */
 	double sensor_fps;
 	unsigned int since_render;
@@ -524,6 +525,7 @@ static void isp_session_setup(struct isp *st)
 	st->line_rate = PIXEL_RATE / (IN_W + st->hblank);
 	st->sensor_fps = st->line_rate / (IN_H + VBLANK);
 	st->session_padded = 0;
+	st->session_good = 0;
 
 	st->render_every = (int)lround(st->sensor_fps / st->cfg.fps);
 	if (st->render_every < 1)
@@ -1318,7 +1320,14 @@ static int handle_frame(struct capture *c, struct isp *st, int out_fd)
 	}
 
 	if (r < 0) {
-		if (st->hblank != HBLANK_60 &&
+		/*
+		 * A session that is truncated from its first frame is the
+		 * occasional failed CSI start (seen in both modes; restarting
+		 * fixes it). Truncated frames between good ones are what a
+		 * wrong frame timing produces: only those count against the
+		 * 30 fps mode.
+		 */
+		if (st->hblank != HBLANK_60 && st->session_good > 0 &&
 		    ++st->session_padded >= SLOW_PADDED_LIMIT) {
 			st->slow_ok = 0;
 			fprintf(stderr,
@@ -1333,6 +1342,7 @@ static int handle_frame(struct capture *c, struct isp *st, int out_fd)
 		return 0;
 	}
 	st->bad_frames = 0;
+	st->session_good++;
 	if (r == 0)
 		return 0;
 
