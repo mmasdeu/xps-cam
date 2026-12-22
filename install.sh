@@ -14,9 +14,9 @@ fi
 if [[ ${FORCE:-0} != 1 ]]; then
   "$ROOT/scripts/check-hardware.sh"
 fi
-if [[ ${KVER%%.*}.${KVER#*.} != 6.18* ]]; then
-  echo "This release supports Linux 6.18.x. Found $KVER." >&2
-  echo "Set FORCE=1 only if you will test another kernel." >&2
+if ! printf '%s\n' 6.18 "$KVER" | sort -V -C; then
+  echo "This release supports Linux 6.18 or newer. Found $KVER." >&2
+  echo "Set FORCE=1 only if you will test an older kernel." >&2
   exit 1
 fi
 if [[ ! -d "$KDIR" ]]; then

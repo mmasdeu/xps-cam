@@ -26,7 +26,7 @@ which did the original IPU4P port. See [Changes in this fork](#changes-in-this-f
 - Stream failure detection and automatic recovery are included.
 - The sensor streams only while an application uses the camera. It powers off,
   and the privacy LED turns off, when the last application stops.
-- Linux 6.18.x is the tested kernel series.
+- Linux 6.18.x and 7.3.x are the tested kernel series.
 - This fork is tested on Arch Linux (`linux-lts` 6.18) with the DKMS
   installer. The NixOS module comes from the original project and has not
   been tested with the changes in this fork.
@@ -215,6 +215,11 @@ Software ISP (`ipu4-softisp`):
   drops the exposure change when exposure and gain change in the same frame.
 - Image settings in `/etc/xps7390-webcam.conf`, read each time the camera
   turns on.
+
+Kernel and installer compatibility:
+
+- The INT346F driver supports both the pre-7.1 `skl_int3472_register_pled()` API
+  and the 7.1+ `skl_int3472_register_led()` API, covering Linux 6.18.x and 7.3.x.
 
 Details are in [`docs/architecture.md`](docs/architecture.md) and at the top
 of [`softisp/ipu4-softisp.c`](softisp/ipu4-softisp.c).

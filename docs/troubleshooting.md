@@ -24,7 +24,7 @@ Check the kernel log:
 sudo dmesg | grep -Ei 'ipu4|ov01a10|int346f|firmware'
 ```
 
-This release supports Linux 6.18.x. Kernel interfaces can change between releases.
+This release is tested on Linux 6.18.x and 7.3.x. Kernel interfaces can change between releases.
 Build failures on another kernel require a compatibility patch.
 
 Secure Boot rejects unsigned modules. Check it with:
